@@ -1,0 +1,51 @@
+plugins {
+    id 'application'
+}
+
+// Pick the JavaFX native artifacts for the machine doing the build
+def os = System.getProperty('os.name').toLowerCase()
+def arch = System.getProperty('os.arch').toLowerCase()
+def isArm = arch.contains('aarch64') || arch.contains('arm')
+def javafxPlatform = os.contains('win') ? 'win'
+        : os.contains('mac') ? (isArm ? 'mac-aarch64' : 'mac')
+        : (isArm ? 'linux-aarch64' : 'linux')
+def javafxVersion = '21.0.5'
+
+group = 'ca.ontariotechu'
+version = '1.0'
+
+repositories {
+    mavenCentral()
+}
+
+// Compiles to Java 17 bytecode; any JDK 17+ can build and run it
+tasks.withType(JavaCompile).configureEach {
+    options.release = 17
+}
+
+// Sources live at the repo root rather than src/main/*
+sourceSets {
+    main {
+        java.srcDirs = ['java']
+        resources.srcDirs = ['resources']
+    }
+}
+
+dependencies {
+    ['base', 'graphics', 'controls', 'fxml'].each { module ->
+        implementation "org.openjfx:javafx-${module}:${javafxVersion}:${javafxPlatform}"
+    }
+}
+
+application {
+    mainModule = 'ca.ontariotechu.csci2020u_project'
+    mainClass = 'ca.ontariotechu.csci2020u_project.Start'
+}
+
+// ./gradlew runServer  -> starts the chat server on port 6666
+tasks.register('runServer', JavaExec) {
+    group = 'application'
+    description = 'Starts the chat server on port 6666.'
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'ca.ontariotechu.csci2020u_project.Server'
+}
