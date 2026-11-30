@@ -1,102 +1,79 @@
 /**
  * @author Ginthushan Kandasamy
- * @author Kaathihan Luxmachandran 
+ * @author Kaathihan Luxmachandran
  * @author Wenbo Zhang
- * @author Michael DeMelo 
- * @version 1.0
+ * @author Michael DeMelo
+ * @version 2.0
  * @since 1.0
  */
 
 package ca.ontariotechu.csci2020u_project;
 
-import java.io.BufferedReader;
-import java.io.InputStreamReader;
-import java.net.ServerSocket;
+import javax.net.ssl.SSLServerSocket;
 import java.net.Socket;
-import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 
-
-
+/**
+ * Chat server. Every connection is TLS 1.3; the accept loop only accepts, and
+ * each client's handshake, name check and messages run on its own thread.
+ */
 public class Server implements Runnable {
-    static ArrayList<User> usersList = new ArrayList<>();
-    private int port;
-    private ServerSocket server = null;
+    static final List<User> usersList = new CopyOnWriteArrayList<>();
+    private final int port;
 
     public Server(int port) {
         this.port = port;
     }
 
     public static void main(String[] args) {
-        new Thread(new Server(6666)).start();
+        int port = args.length > 0 ? Integer.parseInt(args[0]) : 6666;
+        new Thread(new Server(port)).start();
     }
 
-
-    /**
-     * This function is used to send message to all users in the chat room(userList)
-     * @param message - the message sent by user
-     */
-    public void sendToAllUsers(User currentUser, String message){
-        for (User user : usersList){
-            user.getWriter().println(currentUser.getUserName() + " : " + message);
+    /** Broadcast a message from currentUser to everyone in the room. */
+    public void sendToAllUsers(User currentUser, String message) {
+        for (User user : usersList) {
+            user.send(currentUser.getUserName() + " : " + message);
         }
     }
 
+    /** Add a user if the name is free. Returns false if it's taken. */
+    synchronized boolean register(User user, String name) {
+        for (User u : usersList) {
+            if (u.getUserName().equalsIgnoreCase(name)) return false;
+        }
+        user.setUserName(name);
+        usersList.add(user);
+        return true;
+    }
 
-    /**
-     * This function is used to handle the case of user exit, it will delete the user from userList
-     * @param user - User going to leave
-     */
-    public void deleteUser(User user){
+    public void deleteUser(User user) {
         usersList.remove(user);
     }
 
-    /**
-     * This function is used to handle requests to send private messages.
-     * @param targetUser - Target user
-     * @param currentUser - Current user, This variable is used to get current user's name
-     * @param message - Chat message
-     */
-    public void sendPrivateMessage(String targetUser, User currentUser, String message){
-        for (User u : usersList){
-            if (u.getUserName().equals(targetUser)){
-                u.getWriter().println(currentUser.getUserName() + " : " + message);
+    /** Deliver a direct message. Returns false if nobody has that name. */
+    public boolean sendPrivateMessage(String targetUser, User currentUser, String message) {
+        for (User u : usersList) {
+            if (u.getUserName().equals(targetUser)) {
+                u.send(currentUser.getUserName() + " (private) : " + message);
+                return true;
             }
         }
+        return false;
     }
 
-
-    /**
-     * When a new user connected to this server, read the first line of input as the user's name.
-     * Then add the user to the userList, then start a new thread to handle the client
-     */
     @Override
     public void run() {
-        try {
-            server = new ServerSocket(port);
+        try (SSLServerSocket server = TlsConfig.serverSocket(port)) {
             server.setReuseAddress(true);
-            System.out.println("Listening on port: " + port);
-
-            while (true){
+            System.out.println("Listening on port " + port + " (TLS 1.3)");
+            while (true) {
                 Socket socket = server.accept();
-                System.out.println("Client connected " + socket.getInetAddress().getHostAddress());
-                String userName = new BufferedReader(new InputStreamReader(socket.getInputStream())).readLine();
-                User newUser = new User(socket, userName);
-                usersList.add(newUser);
-                // launch a new thread to handle the new user
-                ClientHandler client = new ClientHandler(this, newUser);
-                new Thread(client).start();
+                new Thread(new ClientHandler(this, socket)).start();
             }
-
-
-        }catch (Exception e){
-            e.printStackTrace();
+        } catch (Exception e) {
+            System.err.println("Server stopped: " + e.getMessage());
         }
-
-        try {
-            server.close();
-        }catch (Exception e){
-            e.printStackTrace();
-        }
-
     }
 }

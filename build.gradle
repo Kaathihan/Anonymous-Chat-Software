@@ -42,10 +42,10 @@ application {
     mainClass = 'ca.ontariotechu.csci2020u_project.Start'
 }
 
-// ./gradlew runServer  -> starts the chat server on port 6666
+// ./gradlew runServer  -> starts the TLS chat server on port 6666
 tasks.register('runServer', JavaExec) {
     group = 'application'
-    description = 'Starts the chat server on port 6666.'
+    description = 'Starts the TLS chat server on port 6666 (run scripts/make-certs.sh first).'
     classpath = sourceSets.main.runtimeClasspath
     mainClass = 'ca.ontariotechu.csci2020u_project.Server'
 }

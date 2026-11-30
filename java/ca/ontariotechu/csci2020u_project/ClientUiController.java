@@ -9,6 +9,7 @@
 
 package ca.ontariotechu.csci2020u_project;
 
+import javafx.application.Platform;
 import javafx.event.ActionEvent;
 import javafx.fxml.FXML;
 import javafx.fxml.Initializable;
@@ -20,6 +21,7 @@ import javafx.stage.Stage;
 
 import java.io.*;
 import java.net.Socket;
+import java.nio.charset.StandardCharsets;
 import java.net.URL;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -41,7 +43,12 @@ public class ClientUiController implements Initializable {
     private Socket socket;
 
     public void write(String line){
-        txtArea.appendText(line + "\n");
+        // Socket threads must hand UI updates to the JavaFX thread
+        if (Platform.isFxApplicationThread()) {
+            txtArea.appendText(line + "\n");
+        } else {
+            Platform.runLater(() -> txtArea.appendText(line + "\n"));
+        }
     }
 
     /**
@@ -50,7 +57,7 @@ public class ClientUiController implements Initializable {
      */
     @FXML
     private void handleExit(){
-        printWriter.println("U%s^E7*r(E&x%^I754t36");
+        if (printWriter != null) printWriter.println(Protocol.EXIT);
         System.exit(0);
     }
 
@@ -64,10 +71,14 @@ public class ClientUiController implements Initializable {
         String privateMessage = privateMessageField.getText();
         String message = chatMessage.getText();
 
-        if (message != null){
+        if (printWriter == null) {
+            write("Not connected.");
+            return;
+        }
+        if (message != null && !message.isBlank()){
             if (!privateMessage.equals("")){
                 printWriter.println("@" + privateMessage + ":" + message);
-                txtArea.appendText("\nprivate message to "+ privateMessage + " : " + message);
+                write("private message to " + privateMessage + " : " + message);
             }else {
                 printWriter.println(message);
             }
@@ -86,14 +97,14 @@ public class ClientUiController implements Initializable {
         new Thread(new Runnable() {
             @Override
             public void run() {
-                String msg;
-                while (socket.isConnected()) {
-                    try {
-                        msg = bufferedReader.readLine();
-                        txtArea.appendText("\n"+msg);
-                    } catch (IOException e) {
-                        e.printStackTrace();
+                try {
+                    String msg;
+                    while ((msg = bufferedReader.readLine()) != null) {
+                        write(msg);
                     }
+                    write("Disconnected from server.");
+                } catch (IOException e) {
+                    write("Connection lost: " + e.getMessage());
                 }
             }
         }).start();
@@ -114,15 +125,15 @@ public class ClientUiController implements Initializable {
         String ipAddress = Start_Controller.ip;
         int port = Integer.parseInt(Start_Controller.port);
         try {
-            socket = new Socket(ipAddress, port);
-            bufferedReader = new BufferedReader(new InputStreamReader(socket.getInputStream()));
-            printWriter = new PrintWriter(socket.getOutputStream(), true);
+            socket = TlsConfig.clientSocket(ipAddress, port);
+            bufferedReader = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8));
+            printWriter = new PrintWriter(new OutputStreamWriter(socket.getOutputStream(), StandardCharsets.UTF_8), true);
             printWriter.println(Start_Controller.username);
-            this.write("Connected to server!");
+            this.write("Connected to " + ipAddress + ":" + port + " over TLS 1.3");
 
             receiveMessages();
         }catch (Exception e){
-            e.printStackTrace();
+            this.write("Could not connect securely: " + e.getMessage());
         }
 
     }

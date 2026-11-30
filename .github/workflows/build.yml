@@ -20,3 +20,5 @@ jobs:
           java-version: '17'
           cache: gradle
       - run: ./gradlew build --no-daemon
+      - name: TLS and protocol smoke test (server, no UI)
+        run: ./scripts/tls-smoke-test.sh

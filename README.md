@@ -1,83 +1,98 @@
 # Anonymous Chat Software
 
-## Description
-The Anonymous Chat Software is a Java-based application that allows users to communicate anonymously over a network. This project was developed as part of the Software Systems Development and Integration course at Ontario Tech University, focusing on network programming and user interface design. It supports multiple clients, direct messaging, and chat log saving. Users are identified only by a display name they choose.
+[![build](https://github.com/Kaathihan/Anonymous-Chat-Software/actions/workflows/build.yml/badge.svg)](https://github.com/Kaathihan/Anonymous-Chat-Software/actions/workflows/build.yml)
 
-## Table of Contents
-- [Introduction](#introduction)
-- [Features](#features)
-- [Installation](#installation)
-- [Usage](#usage)
-- [Demo](#demo)
-- [Architecture](#architecture)
-- [Technologies Used](#technologies-used)
-- [Contributors](#contributors)
-- [Contributing](#contributing)
+A multi-client Java chat server and JavaFX client with a shared room and direct messages. It started as a team project for the Software Systems Development and Integration course at Ontario Tech University. I later came back to it with a security reviewer's eye and fixed what I found.
 
-## Introduction
-The Anonymous Chat Software enables users to connect to a server and communicate with others without revealing their identities. It runs on any JDK 17+ through the included Gradle wrapper.
+## What changed in v2
 
-## Features
-- **Multi-client Support**: Allows multiple users to connect and chat simultaneously.
-- **Direct Messaging**: Send private messages to specific users online.
-- **Chat Log Saving**: Save chat history to a local file for future reference.
-- **User Interface**: Intuitive UI designed using JavaFX.
+The original sent everything as plaintext over raw TCP, and a few protocol bugs let one client hurt everyone else. v2 fixes both and adds tests that check each fix.
 
-## Installation
+| Problem in v1 | Impact | Fix in v2 |
+| --- | --- | --- |
+| Plaintext sockets | Anyone on the network path could read or alter every message | TLS 1.3 only (`SSLServerSocket` / `SSLSocket`), certificate checked by the client, TLS 1.2 and plaintext refused |
+| The accept loop read each new client's name itself | One client that connects and stays silent blocks every later connection (simple DoS) | Accept loop only accepts. Handshake and name check run on the client's own thread with a 15 s timeout |
+| `@name` without `:` threw an exception | Crashed that client's handler thread | Strict parser; malformed DMs get an error reply |
+| Unbounded line reads | One huge line could exhaust server memory | Lines capped at 2,000 characters |
+| No name rules, duplicates allowed | Impersonating another user was trivial | Names must be 1–24 of `A-Z a-z 0-9 _ . -` and unique (case-insensitive) |
+| Shared `ArrayList`, users never removed on disconnect | Race conditions and messages sent to dead sockets | `CopyOnWriteArrayList`, removal on disconnect, synchronized sends |
+| Client looped forever printing `null` after a disconnect; UI updated from a background thread | Frozen or flooded UI | Clean disconnect message; UI updates go through `Platform.runLater` |
 
-### Prerequisites
-- JDK 17 or newer. Gradle and JavaFX are pulled in automatically by the bundled Gradle wrapper.
+```mermaid
+sequenceDiagram
+    participant C as JavaFX client
+    participant S as Server (accept loop)
+    participant H as ClientHandler thread
+    C->>S: TCP connect
+    S->>H: hand off socket, keep accepting
+    C->>H: TLS 1.3 handshake (client verifies server cert)
+    C->>H: display name (validated, unique)
+    loop until EXIT or disconnect
+        C->>H: message / @name:message
+        H-->>C: relayed messages, or an error reply for bad input
+    end
+```
 
-### Run it
-1. **Clone the repository:**
-   ```bash
-   git clone https://github.com/Kaathihan/Anonymous-Chat-Software.git
-   cd Anonymous-Chat-Software
-   ```
-2. **Start the server** (listens on port `6666`):
-   ```bash
-   ./gradlew runServer
-   ```
-3. **Start one or more clients** in other terminals (or on other machines on the same network):
-   ```bash
-   ./gradlew run
-   ```
-   On Windows use `gradlew.bat` instead of `./gradlew`.
+## Run it
 
-### Usage
-1. In the start window, enter a display name, the server's IP address (`127.0.0.1` if it's on the same machine), and port `6666`.
-2. Chat in the main room, or pick an online user to send a direct message.
-3. Use the save option to write the chat log to a local file.
+You need JDK 17 or newer. Gradle and JavaFX download automatically through the bundled wrapper.
 
-### Demo
-Watch the demo video to see the application in action: [Demo Video](https://www.youtube.com/watch?v=gFXL_MmL9RY)
+```bash
+git clone https://github.com/Kaathihan/Anonymous-Chat-Software.git
+cd Anonymous-Chat-Software
 
-### Architecture
-- Client-Server Model: The application follows a client-server architecture, where the server manages multiple client connections.
-- UI Design: The user interface is built using JavaFX, providing a responsive and interactive experience.
-  
-### Security notes
-This was a networking course project, not a hardened messenger. If I were taking it further:
-- **No transport encryption.** Messages cross the network as plaintext over a raw TCP socket. Wrapping it in TLS (`SSLServerSocket` / `SSLSocket`) is the first fix.
-- **Anonymity is display-name only.** The server sees every client's IP address and every message.
-- **No input validation on the wire protocol.** A message starting with `@` but missing `:` will throw on the server thread for that client.
+./scripts/make-certs.sh          # one-time: server key + client truststore in certs/
+./gradlew runServer              # TLS server on port 6666
+./gradlew run                    # start a client (repeat in more terminals)
+```
 
-### Technologies Used
-- Programming Language: Java
-- Build Tool: Gradle (wrapper included)
-- UI Framework: JavaFX
+On Windows, use `gradlew.bat` and run `make-certs.sh` from Git Bash or WSL.
 
-### Contributors
+**Chatting across machines:** run `./scripts/make-certs.sh <server-ip-or-hostname>` on the server so the certificate covers that address. Copy only `certs/truststore.p12` to each client machine, and keep `certs/server.p12` on the server. Set `CHAT_STORE_PASSWORD` before generating if you're not just demoing locally.
+
+In the start window, enter a display name, the server address, and port `6666`. Use the private-message field to DM someone, and the save option to write the chat log to a file.
+
+## Tests
+
+```bash
+./scripts/tls-smoke-test.sh
+```
+
+This starts the server headless and checks 10 things with `openssl` and Python:
+- TLS 1.3 with a verified certificate
+- TLS 1.2 and plaintext refused
+- broadcast and DMs relayed, even while an idle client is connected
+- malformed and unknown DMs answered with an error
+- bad names rejected
+- oversized lines rejected
+- the server survives all of it
+
+CI runs the Gradle build and this script on every push.
+
+## Remaining limits
+
+- **Anonymity is still display-name only.** The server sees client IP addresses and, as the TLS endpoint, every message. True end-to-end encryption between users would need per-user keys.
+- **No accounts.** Anyone who trusts the certificate and can reach the port can join. Client certificates (mutual TLS) would be the next step for a closed group.
+- **Self-signed certificate.** That's fine for a LAN or a lab. For anything public, use a certificate from a real CA.
+
+## Demo
+
+[Demo video of the original v1 UI](https://www.youtube.com/watch?v=gFXL_MmL9RY). The interface is unchanged in v2.
+
+## Technologies
+
+Java 17, JavaFX 21, JSSE (TLS 1.3), Gradle, GitHub Actions
+
+## Contributors
+
 - Kaathihan Luxmachandran
 - Michael DeMelo
 - Wenbo Zhang
 - Ginthushan Kandasamy
 
-### Contributing
-Contributions are welcome:
+## Contributing
 
 1. Fork the repository.
 2. Create a branch: `git checkout -b feature/YourFeature`
 3. Commit your changes: `git commit -m "Add some feature"`
-4. Push the branch: `git push origin feature/YourFeature`
-5. Open a pull request.
+4. Push the branch and open a pull request.
