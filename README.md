@@ -59,7 +59,7 @@ In the start window, enter a display name, the server address, and port `6666`. 
 ./scripts/tls-smoke-test.sh
 ```
 
-This starts the server headless and checks 13 things with `openssl` and Python:
+This starts the server headless and checks 14 things with `openssl` and Python:
 - TLS 1.3 with a verified certificate
 - TLS 1.2 and plaintext refused
 - broadcast and DMs relayed, even while an idle client is connected
@@ -68,6 +68,7 @@ This starts the server headless and checks 13 things with `openssl` and Python:
 - oversized lines rejected
 - floods (more than 20 messages in 10 s) disconnected
 - a 6th connection from one IP refused, with refusals written to the security log
+- the client rejects a trusted certificate presented for the wrong hostname
 - the server survives all of it
 
 CI runs the Gradle build and this script on every push.

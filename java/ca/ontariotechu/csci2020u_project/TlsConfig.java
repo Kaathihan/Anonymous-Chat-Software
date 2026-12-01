@@ -11,6 +11,7 @@ package ca.ontariotechu.csci2020u_project;
 
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLParameters;
 import javax.net.ssl.SSLServerSocket;
 import javax.net.ssl.SSLSocket;
 import javax.net.ssl.TrustManagerFactory;
@@ -55,7 +56,13 @@ public final class TlsConfig {
         ctx.init(null, tmf.getTrustManagers(), null);
         SSLSocket socket = (SSLSocket) ctx.getSocketFactory().createSocket(host, port);
         socket.setEnabledProtocols(PROTOCOLS);
-        socket.startHandshake(); // fail fast if the server's certificate isn't trusted
+        // SSLSocket only validates the certificate chain by default. Endpoint
+        // identification also checks that the certificate was issued for the host
+        // we dialled (its SAN), which stops a different trusted cert being replayed.
+        SSLParameters params = socket.getSSLParameters();
+        params.setEndpointIdentificationAlgorithm("HTTPS");
+        socket.setSSLParameters(params);
+        socket.startHandshake(); // fail fast if the certificate is untrusted or for another host
         return socket;
     }
 

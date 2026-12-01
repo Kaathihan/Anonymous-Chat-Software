@@ -15,7 +15,7 @@ Only v2 on `master` (TLS 1.3 and the hardened protocol) is supported.
 | Threat | Control |
 | --- | --- |
 | Eavesdropping / tampering on the network | TLS 1.3 only; clients verify the server certificate against a pinned truststore; TLS 1.2 and plaintext refused |
-| Server impersonation | Clients trust only the server certificate in `certs/truststore.p12`, generated with a SAN for the real host |
+| Server impersonation | Clients trust only the server certificate in `certs/truststore.p12` **and** verify the hostname against its SAN (endpoint identification), so a valid certificate for a different host is rejected |
 | Denial of service by a silent client | Accept loop never blocks; handshake and name check run per client with a 15 s timeout |
 | Resource exhaustion | Max 100 clients total and 5 per IP; lines capped at 2,000 characters |
 | Flooding | 20 messages per 10 s per client, then disconnect |
@@ -32,7 +32,7 @@ Only v2 on `master` (TLS 1.3 and the hardened protocol) is supported.
 
 ## Tests
 
-`./scripts/tls-smoke-test.sh` runs 13 checks with `openssl` and Python (TLS version, refusal of plaintext, DoS, flood and per-IP limits, parser robustness). It runs in CI with the Gradle build and CodeQL.
+`./scripts/tls-smoke-test.sh` runs 14 checks with `openssl`, Python and Java (TLS version, hostname verification, refusal of plaintext, DoS, flood and per-IP limits, parser robustness). It runs in CI with the Gradle build and CodeQL.
 
 ## Automated checks on this repository
 

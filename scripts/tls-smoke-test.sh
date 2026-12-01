@@ -8,6 +8,7 @@
 #   5. Oversized lines are rejected
 #   6. A silent client can't block the accept loop
 #   7. Per-IP connection cap and message flood limit
+#   8. Client hostname verification (cert for localhost rejected at 127.0.0.2)
 set -euo pipefail
 PORT="${PORT:-7777}"
 OUT="$(mktemp -d)"
@@ -103,6 +104,10 @@ PY
 )
 [[ "$cap" == "refused freed" ]] && pass "6th connection from one IP refused, and slots free up again" || fail "per-IP cap ($cap)"
 grep -q '"event":"connection_refused"' "$OUT/server.log" && pass "refusals are written to the security log" || fail "security log"
+
+javac -cp "$OUT/classes" -d "$OUT/classes" scripts/checks/HostCheck.java
+hc=$(java -cp "$OUT/classes" HostCheck "$PORT" 2>/dev/null | grep -v "^Picked up")
+[[ "$hc" == *"localhost: ACCEPTED"* && "$hc" == *"127.0.0.2: REJECTED"* ]] && pass "client verifies the server hostname, not just the certificate chain" || fail "hostname verification ($hc)"
 
 kill -0 $SERVER_PID 2>/dev/null && pass "server still running after bad input" || fail "server died"
 echo "ALL TLS SMOKE TESTS PASSED"
