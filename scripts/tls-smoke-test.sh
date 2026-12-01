@@ -7,13 +7,14 @@
 #   4. Bad direct-message syntax gets an error reply instead of killing the thread
 #   5. Oversized lines are rejected
 #   6. A silent client can't block the accept loop
+#   7. Per-IP connection cap and message flood limit
 set -euo pipefail
 PORT="${PORT:-7777}"
 OUT="$(mktemp -d)"
 trap 'kill $SERVER_PID 2>/dev/null || true; rm -rf "$OUT"' EXIT
 
 [[ -f certs/server.p12 ]] || ./scripts/make-certs.sh >/dev/null
-javac --release 17 -d "$OUT/classes" java/ca/ontariotechu/csci2020u_project/{TlsConfig,Protocol,User,Server,ClientHandler}.java
+javac --release 17 -d "$OUT/classes" java/ca/ontariotechu/csci2020u_project/{TlsConfig,Protocol,User,Server,ClientHandler,SecurityLog}.java
 java -cp "$OUT/classes" ca.ontariotechu.csci2020u_project.Server "$PORT" >"$OUT/server.log" 2>&1 &
 SERVER_PID=$!
 for _ in $(seq 1 50); do grep -q "Listening" "$OUT/server.log" 2>/dev/null && break; sleep 0.2; done
@@ -75,6 +76,33 @@ grep -q "names are" "$OUT/bad.txt" && pass "invalid display name rejected" || fa
 big=$(head -c 5000 /dev/zero | tr '\0' 'a')
 client mallory 1 "$big" >/dev/null
 grep -q "line too long" "$OUT/server.log" && pass "oversized line rejected" || fail "line limit"
+
+flood=()
+for i in $(seq 1 25); do flood+=("spam $i"); done
+client floody 2 "${flood[@]}" >"$OUT/flood.txt"
+grep -q "disconnected for flooding" "$OUT/flood.txt" && pass "message flood disconnects the client" || fail "flood limit"
+
+cap=$(python3 - "$PORT" <<'PY'
+import socket, ssl, sys, time
+port = int(sys.argv[1])
+held = [socket.create_connection(("127.0.0.1", port)) for _ in range(5)]   # fill this IP's 5 slots
+time.sleep(0.5)
+ctx = ssl.create_default_context(cafile="certs/server.crt")
+def tls_ok():
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=3) as raw:
+            with ctx.wrap_socket(raw, server_hostname="localhost"):
+                return True
+    except (OSError, ssl.SSLError):
+        return False
+sixth = tls_ok()
+for h in held: h.close()
+time.sleep(0.8)
+print("refused" if not sixth else "accepted", "freed" if tls_ok() else "stuck")
+PY
+)
+[[ "$cap" == "refused freed" ]] && pass "6th connection from one IP refused, and slots free up again" || fail "per-IP cap ($cap)"
+grep -q '"event":"connection_refused"' "$OUT/server.log" && pass "refusals are written to the security log" || fail "security log"
 
 kill -0 $SERVER_PID 2>/dev/null && pass "server still running after bad input" || fail "server died"
 echo "ALL TLS SMOKE TESTS PASSED"

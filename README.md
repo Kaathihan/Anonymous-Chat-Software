@@ -17,6 +17,7 @@ The original sent everything as plaintext over raw TCP, and a few protocol bugs 
 | No name rules, duplicates allowed | Impersonating another user was trivial | Names must be 1–24 of `A-Z a-z 0-9 _ . -` and unique (case-insensitive) |
 | Shared `ArrayList`, users never removed on disconnect | Race conditions and messages sent to dead sockets | `CopyOnWriteArrayList`, removal on disconnect, synchronized sends |
 | Client looped forever printing `null` after a disconnect; UI updated from a background thread | Frozen or flooded UI | Clean disconnect message; UI updates go through `Platform.runLater` |
+| No connection or message limits | One host could exhaust threads or flood the room | Max 100 clients, 5 per IP, 20 messages per 10 s; refusals logged as structured security events |
 
 ```mermaid
 sequenceDiagram
@@ -58,13 +59,15 @@ In the start window, enter a display name, the server address, and port `6666`. 
 ./scripts/tls-smoke-test.sh
 ```
 
-This starts the server headless and checks 10 things with `openssl` and Python:
+This starts the server headless and checks 13 things with `openssl` and Python:
 - TLS 1.3 with a verified certificate
 - TLS 1.2 and plaintext refused
 - broadcast and DMs relayed, even while an idle client is connected
 - malformed and unknown DMs answered with an error
 - bad names rejected
 - oversized lines rejected
+- floods (more than 20 messages in 10 s) disconnected
+- a 6th connection from one IP refused, with refusals written to the security log
 - the server survives all of it
 
 CI runs the Gradle build and this script on every push.
@@ -96,3 +99,7 @@ Java 17, JavaFX 21, JSSE (TLS 1.3), Gradle, GitHub Actions
 2. Create a branch: `git checkout -b feature/YourFeature`
 3. Commit your changes: `git commit -m "Add some feature"`
 4. Push the branch and open a pull request.
+
+## Security
+
+How this project is secured, its known limits, and how to report a vulnerability privately: [SECURITY.md](SECURITY.md).
